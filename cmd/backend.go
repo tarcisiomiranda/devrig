@@ -38,10 +38,12 @@ func resolveKind(flag, env string) (rig.Kind, error) {
 		return rig.KindDocker, nil
 	case "kube", "kubectl", "kubernetes", "k8s":
 		return rig.KindKube, nil
+	case "local":
+		return rig.KindLocal, nil
 	case "auto":
 		return rig.KindAuto, nil
 	default:
-		return "", fmt.Errorf("unknown backend %q — use docker, kube or auto", value)
+		return "", fmt.Errorf("unknown backend %q — use docker, kube, local or auto", value)
 	}
 }
 
@@ -84,6 +86,22 @@ func selectBackend(ctx context.Context) (rig.Backend, error) {
 	if kind == rig.KindAuto && kubeFlagsGiven() {
 		kind = rig.KindKube
 	}
+	if kind == rig.KindLocal {
+		return newLocalBackend()
+	}
+	if flagBackend == "" && !kubeFlagsGiven() {
+		files, err := newLocalBackend()
+		if err != nil {
+			return nil, err
+		}
+		return &localFirst{local: files, open: func(ctx context.Context) (rig.Backend, error) {
+			return containerBackend(ctx, kind)
+		}}, nil
+	}
+	return containerBackend(ctx, kind)
+}
+
+func containerBackend(ctx context.Context, kind rig.Kind) (rig.Backend, error) {
 	if runtime.GOOS == "windows" {
 		if kind == rig.KindKube {
 			return nil, fmt.Errorf("the kube backend is not supported on Windows; use Docker Desktop with Linux containers")

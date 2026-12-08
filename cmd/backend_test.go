@@ -22,6 +22,7 @@ func TestResolveKind(t *testing.T) {
 		{"", "kube", rig.KindKube},
 		{"docker", "kube", rig.KindDocker},
 		{" DOCKER ", "", rig.KindDocker},
+		{"local", "", rig.KindLocal},
 	} {
 		got, err := resolveKind(tc.flag, tc.env)
 		if err != nil {

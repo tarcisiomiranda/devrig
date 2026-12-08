@@ -103,6 +103,9 @@ func (c *Client) Up(ctx context.Context, opt rig.UpOptions) (*rig.Status, error)
 	if opt.Engine == nil {
 		opt.Engine = engine.Default()
 	}
+	if opt.Engine.File {
+		return nil, rig.FileEngineError(opt.Engine, rig.KindKube)
+	}
 	if opt.User == "" {
 		opt.User = opt.Engine.DefaultUser
 	}

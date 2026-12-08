@@ -31,6 +31,7 @@ var (
 	flagTail       int
 	flagName       string
 	flagEngineGone string
+	flagFormat     string
 )
 
 // SetVersion sets the binary version string.
@@ -61,7 +62,8 @@ var rootCmd = &cobra.Command{
 		"Backends: docker (Docker Engine API) and kube (kubectl: a pod plus a\n" +
 		"port-forward, so the URL stays on 127.0.0.1). Without --backend, devrig\n" +
 		"uses Docker when it answers and falls back to kubectl.\n\n" +
-		"Resources: postgres (ready). mysql and mariadb are planned — see TODO.md.\n\n" +
+		"Resources: postgres, mysql and mariadb (containers or pods) and sqlite\n" +
+		"(a local file: backend local, no Docker needed).\n\n" +
 		"Images: build, push and login drive the podman or docker CLI (auto prefers\n" +
 		"podman) and read registry credentials from .env through confctl.",
 	SilenceErrors: true,
@@ -80,7 +82,7 @@ func init() {
 	rootCmd.AddCommand(newCommand(true, selectBackend))
 
 	rootCmd.PersistentFlags().StringVar(&flagBackend, "backend", "",
-		"where instances run: docker, kube or auto (default: $DEVRIG_BACKEND, else auto)")
+		"where instances run: docker, kube, local (sqlite) or auto (default: $DEVRIG_BACKEND, else auto)")
 	rootCmd.PersistentFlags().StringVarP(&flagNamespace, "namespace", "n", "",
 		"kube backend: namespace (default: $DEVRIG_NAMESPACE, else the context's)")
 	rootCmd.PersistentFlags().StringVar(&flagContext, "context", "",
@@ -106,10 +108,13 @@ func init() {
 	_ = upCmd.Flags().MarkHidden("engine")
 	upCmd.Flags().StringVar(&flagUser, "user", "", "database user (default: test)")
 	upCmd.Flags().StringVar(&flagPassword, "password", "", "database password (default: test)")
-	upCmd.Flags().StringVar(&flagDB, "db", "", "database name (default: <name>_test)")
+	upCmd.Flags().StringVar(&flagDB, "db", "", "database name (default: <name>_test; for sqlite, the file name without .db)")
 	upCmd.Flags().StringVar(&flagImage, "image", "", "container image (default: the engine's)")
 	upCmd.Flags().DurationVar(&flagTimeout, "timeout", 0,
-		"ready wait timeout (default: 30s on docker, "+kube.DefaultTimeout.String()+" on kube, where the node may still be pulling the image)")
+		"ready wait timeout (default: docker 30s postgres, 1m mariadb, 2m mysql; kube "+kube.DefaultTimeout.String()+", where the node may still be pulling the image)")
+
+	urlCmd.Flags().StringVar(&flagFormat, "format", formatURL,
+		"url, or go-dsn (go-sql-driver DSN for mysql/mariadb, file path for sqlite)")
 
 	logsCmd.Flags().IntVar(&flagTail, "tail", 100, "number of log lines")
 }
@@ -121,8 +126,9 @@ var upCmd = &cobra.Command{
 		"  devrig up postgres                        # instance named \"postgres\"\n" +
 		"  devrig up postgres --name valid-vfa       # several instances of one resource\n" +
 		"  devrig up postgres --backend kube -n dev  # a pod plus a local port-forward\n\n" +
-		"Resources: " + strings.Join(engine.Known(), ", ") +
-		" (implemented: " + strings.Join(engine.Implemented(), ", ") + ")",
+		"  devrig up mysql --name app-mysql\n" +
+		"  devrig up sqlite --name app-sqlite        # a local file, no Docker\n\n" +
+		"Resources: " + strings.Join(engine.Known(), ", "),
 	Args: cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		resource := args[0]
@@ -162,7 +168,7 @@ var upCmd = &cobra.Command{
 func migrationHint(resource string, err error) error {
 	var unknown *engine.ErrUnknown
 	if !errors.As(err, &unknown) {
-		return err // declared-but-unimplemented resource: the message already fits
+		return err
 	}
 	return fmt.Errorf("%w\n\n"+
 		"devrig up now takes the resource first. If %[2]q is an instance name:\n"+
@@ -225,8 +231,11 @@ var urlCmd = &cobra.Command{
 	Short: "Print connection URL only (for shell: export TEST_DATABASE_URL=$(devrig url name))",
 	Args:  cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
+		if flagFormat != formatURL && flagFormat != formatGoDSN {
+			out.Fatalf("unknown format %q — use %s or %s", flagFormat, formatURL, formatGoDSN)
+		}
 		withBackend(func(ctx context.Context, c rig.Backend) error {
-			u, err := c.URL(ctx, args[0])
+			u, err := connectionString(ctx, c, args[0], flagFormat)
 			if err != nil {
 				return err
 			}
@@ -234,6 +243,31 @@ var urlCmd = &cobra.Command{
 			return nil
 		})
 	},
+}
+
+const (
+	formatURL   = "url"
+	formatGoDSN = "go-dsn"
+)
+
+func connectionString(ctx context.Context, b rig.Backend, name, format string) (string, error) {
+	u, err := b.URL(ctx, name)
+	if err != nil || format == formatURL {
+		return u, err
+	}
+	st, err := b.Status(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	spec, err := engine.Lookup(st.Engine)
+	if err != nil {
+		return "", err
+	}
+	target := st.Database
+	if spec.File {
+		target = st.Path
+	}
+	return spec.GoDSN(st.User, st.Password, st.Host, st.Port, target), nil
 }
 
 var logsCmd = &cobra.Command{
@@ -260,10 +294,10 @@ var versionCmd = &cobra.Command{
 		out.JSON(map[string]any{
 			"name":     "devrig",
 			"version":  appVersion,
-			"backends": []string{rig.KindDocker.String(), rig.KindKube.String()},
+			"backends": []string{rig.KindDocker.String(), rig.KindKube.String(), rig.KindLocal.String()},
 			"tools":    image.Known(),
-			"engines":  engine.Implemented(),
-			"planned":  []string{string(engine.MySQL), string(engine.MariaDB)},
+			"engines":  engine.Known(),
+			"planned":  []string{},
 		})
 	},
 }

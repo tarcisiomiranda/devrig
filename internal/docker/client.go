@@ -97,6 +97,9 @@ func (c *Client) Up(ctx context.Context, opt UpOptions) (*Status, error) {
 	if opt.Engine == nil {
 		opt.Engine = engine.Default()
 	}
+	if opt.Engine.File {
+		return nil, rig.FileEngineError(opt.Engine, rig.KindDocker)
+	}
 	if opt.User == "" {
 		opt.User = opt.Engine.DefaultUser
 	}
@@ -111,7 +114,7 @@ func (c *Client) Up(ctx context.Context, opt UpOptions) (*Status, error) {
 	}
 	opt.ContainerPort = resolveContainerPort(opt.ContainerPort, opt.Engine.ContainerPort)
 	if opt.Timeout <= 0 {
-		opt.Timeout = 30 * time.Second
+		opt.Timeout = opt.Engine.StartTimeout
 	}
 
 	existing, err := c.findByName(ctx, opt.Name)
@@ -121,7 +124,8 @@ func (c *Client) Up(ctx context.Context, opt UpOptions) (*Status, error) {
 	if existing != nil {
 		st, err := c.statusFromSummary(ctx, existing, true)
 		if err == nil && st.Ready && st.State == "running" {
-			if st.User == opt.User && st.Password == opt.Password &&
+			if st.Engine == opt.Engine.Name.String() &&
+				st.User == opt.User && st.Password == opt.Password &&
 				st.Database == opt.Database && st.Image == opt.Image &&
 				st.ContainerPort == opt.ContainerPort &&
 				(opt.Port == 0 || st.Port == opt.Port) {

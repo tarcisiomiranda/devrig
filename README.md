@@ -30,9 +30,9 @@ Built for humans and for AI coding agents: every command prints JSON, instance
 names are stable, and ports are ephemeral by default so parallel projects never
 collide.
 
-Today it runs Postgres. The point of the name is that it is not limited to one
-kind of resource: MySQL and MariaDB are next, and other dev dependencies
-(caches, brokers, object storage) fit the same shape. See [TODO.md](TODO.md).
+Today it runs Postgres, MySQL, MariaDB and SQLite. The point of the name is that
+it is not limited to one kind of resource: other dev dependencies (caches,
+brokers, object storage) fit the same shape. See [TODO.md](TODO.md).
 
 ## Windows x64
 
@@ -91,6 +91,7 @@ Windows Kubernetes support and Windows containers are outside this release.
 | --- | --- | --- |
 | `docker` | container through the Docker Engine API | Docker Desktop, OrbStack, Colima or a Linux daemon |
 | `kube` | pod plus a detached `kubectl port-forward` | `kubectl` pointing at a cluster, permission to create pods and `pods/portforward` |
+| `local` | a database file, no server (SQLite only) | nothing |
 
 On Linux and macOS, without `--backend`, devrig uses Docker when the daemon answers and falls back
 to Kubernetes — so the same script works on a laptop and on a k3s or GKE box
@@ -123,14 +124,51 @@ through a Service of its own.
 
 ## Engines
 
-| Engine | Status | Default image | Port |
-| --- | --- | --- | --- |
-| `postgres` | **ready** | `postgres:16-alpine` | 5432 |
-| `mysql` | planned | `mysql:8` | 3306 |
-| `mariadb` | planned | `mariadb:11` | 3306 |
+| Engine | Default image | Port | `devrig url` | Docker ready timeout |
+| --- | --- | --- | --- | --- |
+| `postgres` | `postgres:16-alpine` | 5432 | `postgres://…?sslmode=disable` | 30s |
+| `mysql` | `mysql:8` | 3306 | `mysql://user:pass@127.0.0.1:port/db` | 2m |
+| `mariadb` | `mariadb:11` | 3306 | `mysql://user:pass@127.0.0.1:port/db` | 1m |
+| `sqlite` | none (local file) | none | `sqlite:////absolute/path.db` | immediate |
 
-Planned engines are declared, so they fail with a clear message instead of
-"unknown engine". See [TODO.md](TODO.md) for exactly what each one needs.
+```bash
+devrig up mysql --name app-mysql
+devrig up mariadb --name app-maria
+devrig up sqlite --name app-sqlite
+```
+
+`devrig url <name> --format go-dsn` prints what Go drivers take instead:
+`user:pass@tcp(127.0.0.1:port)/db` for MySQL and MariaDB, the bare file path for
+SQLite, and the ordinary URL for Postgres.
+
+### MySQL and MariaDB
+
+The `test` user owns only the instance database. The root password equals the
+instance password, and `--user root` gives a test suite that creates its own
+databases full rights. No TLS parameter is added to the URL; set your driver's
+own option if it needs one.
+
+Inside the instance, `exec` sets `MYSQL_HOST`, `MYSQL_TCP_PORT` and `MYSQL_PWD`.
+The clients read no user or database variable, so name both:
+
+```bash
+devrig exec app-mysql -- mysql -u test app_mysql_test -e 'SELECT 1'
+devrig exec app-maria -- mariadb -u test app_maria_test -e 'SELECT 1'
+```
+
+### SQLite
+
+There is no container: `up` creates an empty database file under
+`~/.local/state/devrig/sqlite/<instance>/` (`$DEVRIG_STATE_DIR` or
+`$XDG_STATE_HOME` if set), so it needs neither Docker nor a cluster. `--db`
+names the file. `up` keeps an existing file when the configuration matches, and
+`down` deletes the database, its `-journal`/`-wal`/`-shm` files and devrig's
+metadata, nothing else.
+
+`--user`, `--password`, `--image`, `--port`, `--container-port`, the kube flags,
+`logs`, `exec` and `run --connect` do not apply and fail. `--backend local`
+restricts any command to these instances; without `--backend`, they are looked
+up before containers and pods.
 
 ## Install
 
@@ -184,7 +222,7 @@ mise run test
 
 ```bash
 devrig up <resource> [--name N] [--db X] [--user U] [--password P] [--port N] [--container-port N] [--image IMG]
-devrig url <name>          # connection URL only (for shell substitution)
+devrig url <name> [--format url|go-dsn]   # connection string only (for shell substitution)
 devrig status <name>       # JSON status
 devrig list                # every managed instance
 devrig logs <name> [--tail N]
@@ -209,7 +247,7 @@ devrig --context gke_proj_zone_cluster --namespace dev list
 
 | Variable | Effect |
 | --- | --- |
-| `DEVRIG_BACKEND` | `docker`, `kube` or `auto` |
+| `DEVRIG_BACKEND` | `docker`, `kube`, `local` or `auto` |
 | `DEVRIG_NAMESPACE`, `DEVRIG_CONTEXT`, `DEVRIG_KUBECONFIG` | defaults for the kube flags |
 | `DEVRIG_KUBECTL` | kubectl binary to drive (default: the one in `PATH`) |
 | `DEVRIG_STATE_DIR` | where port-forward state is kept |
@@ -234,8 +272,9 @@ recreated. If the configuration differs, the old container is replaced.
   disposable data; do not put anything real in them.
 - **Postgres URLs carry `?sslmode=disable`** — a local throwaway Postgres has no
   TLS, and several drivers refuse to connect unless told so explicitly.
-- **`--timeout` defaults to the backend**: 30s on Docker, 3m on Kubernetes,
-  where a cold node may still be pulling the image.
+- **`--timeout` defaults to the backend**: on Docker 30s for Postgres, 1m for
+  MariaDB and 2m for MySQL; 3m on Kubernetes, where a cold node may still be
+  pulling the image.
 
 ## Execute commands and helper images
 
@@ -453,7 +492,8 @@ Invoke-RestMethod https://raw.githubusercontent.com/tarcisiomiranda/confctl/main
 ## Safety
 
 `devrig` only ever touches containers and pods it labels itself
-(`devrig.managed=1`). It also recognises containers created by its predecessor
+(`devrig.managed=1`), and SQLite files it created and recorded in its own state
+directory. It also recognises containers created by its predecessor
 `testpg` (`cyber.testpg=1`) so those can still be listed and removed. Nothing
 else on your Docker host or in your cluster is inspected or deleted, and the
 kube backend never creates a namespace, a Service or a volume.

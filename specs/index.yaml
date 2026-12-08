@@ -1,4 +1,4 @@
-last_updated: "2026-11-04"
+last_updated: "2026-12-08"
 
 domains:
   - name: windows
@@ -8,7 +8,7 @@ domains:
     description: Cobra commands, flags, version wiring and JSON/URL output.
     path: specs/cli.yaml
   - name: engines
-    description: Database engine specs (image, port, env, DSN) and planned engines.
+    description: Database engine specs (image, port, env, DSN).
     path: specs/engines.yaml
   - name: instances
     description: Instance name validation, container naming, labels and legacy testpg.

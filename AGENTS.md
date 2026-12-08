@@ -2,8 +2,9 @@
 
 Go CLI that runs disposable development dependencies as containers through the
 Docker Engine API or as Kubernetes pods through kubectl, and builds and pushes
-images through the podman or docker CLI. Postgres today; the architecture is
-meant to take other resources without reshaping the Docker layer. Linux and
+images through the podman or docker CLI. Postgres, MySQL, MariaDB and SQLite
+(a local file, no server); the architecture is meant to take other resources
+without reshaping the Docker layer. Linux and
 macOS, plus native Windows x64 for Docker Desktop with Linux containers. The
 Kubernetes backend remains Unix-only and must fail before cluster access on Windows.
 
@@ -14,7 +15,9 @@ Kubernetes backend remains Unix-only and must fail before cluster access on Wind
 - Never publish releases, push tags or trigger the release workflow.
 - Never widen what the tool deletes. It removes only containers it labelled
   (`devrig.managed=1`) or the legacy `cyber.testpg=1` ones. Do not add
-  name-prefix or image-based deletion.
+  name-prefix or image-based deletion. For SQLite it removes only the database,
+  its sidecars and the metadata of an instance recorded in its state directory;
+  never remove a directory recursively.
 - Do not add credentials, hosts or bind addresses beyond loopback defaults.
 - Do not hide failures with skipped tests or `|| true`.
 - Never print, log or pass a registry token anywhere but the tool's stdin.
@@ -30,7 +33,9 @@ Kubernetes backend remains Unix-only and must fail before cluster access on Wind
 | `internal/engine/` | **all engine-specific data**: image, port, env, DSN |
 | `internal/docker/` | Docker Engine API: create, reuse, inspect, remove |
 | `internal/kube/` | Kubernetes backend: pod + detached `kubectl port-forward` |
-| `internal/rig/` | the Backend contract and JSON shapes shared by docker and kube |
+| `internal/local/` | SQLite instances as files under the state directory |
+| `cmd/local.go` | local-first lookup in front of the container backends |
+| `internal/rig/` | the Backend contract and JSON shapes shared by the backends |
 | `internal/image/` | build/push/login through the podman or docker CLI; tool selection, credential keys |
 | `internal/envfile/` | reads `.env`/JSON/YAML/TOML through confctl (no native parser) |
 | `cmd/image.go` | `build`, `push`, `login` commands, `--tool`, env-file sources |
@@ -51,12 +56,16 @@ Anything database-specific belongs in `internal/engine/engine.go` (a `Spec`) plu
 a readiness branch in `internal/wait/wait.go`. The Docker layer must stay
 engine-agnostic: it asks the spec for the port, the environment and the URL.
 
-MySQL and MariaDB are declared with `Implemented: false` and fail with a clear
-"planned" error. **Do not claim they work.** The full plan is in `TODO.md`.
+File resources set `Spec.File`; the docker and kube backends refuse them and
+`internal/local` runs them.
 
 ## Invariants that tests depend on
 
 - Postgres URLs end with `?sslmode=disable`.
+- MySQL and MariaDB URLs use `mysql://`; SQLite URLs are `sqlite:///` plus the
+  absolute path. `url --format go-dsn` prints the Go driver form.
+- Without `--backend` or kube flags, local instances are found first and need no
+  Docker or cluster, even when `DEVRIG_BACKEND` is set.
 - Ports are ephemeral unless `--port` is given.
 - `up <resource>` takes the resource first; `--name` picks the instance
   (default: the resource name). `--engine` was removed in v0.2.0.

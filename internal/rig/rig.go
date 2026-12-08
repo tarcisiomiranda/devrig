@@ -17,6 +17,7 @@ type Kind string
 const (
 	KindDocker Kind = "docker"
 	KindKube   Kind = "kube"
+	KindLocal  Kind = "local"
 	KindAuto   Kind = "auto"
 )
 
@@ -41,6 +42,11 @@ type Status struct {
 	Database      string `json:"database"`
 	Image         string `json:"image"`
 	URL           string `json:"url,omitempty"`
+	Path          string `json:"path,omitempty"`
+}
+
+func FileEngineError(spec *engine.Spec, kind Kind) error {
+	return fmt.Errorf("%s is a local file, not a %s resource: drop --backend and the kube flags, or use --backend local", spec.Name, kind)
 }
 
 // DownResult is the JSON shape for down.
