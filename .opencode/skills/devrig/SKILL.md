@@ -1,16 +1,15 @@
 ---
 name: devrig
 description: >
-  Disposable dev dependencies via Docker or Kubernetes, plus image build and
-  push through Podman or Docker. Use when tests or a local dev loop need a
-  real database, when setting TEST_DATABASE_URL, when replacing ad-hoc
-  `docker run postgres` or `kubectl run postgres`, when a DSN (postgres://,
-  mysql://) is needed, when working on a server or cluster that has kubectl
-  but no Docker socket, when an image must be built or pushed to a registry
-  and the credentials live in a .env file, or when cleaning up throwaway
-  instances, executing commands in managed containers/pods, running helper
-  images, executing TXT command lists, or passing complex arguments and
-  stdin without shell quoting.
+  Disposable dev dependencies (Postgres, MySQL, MariaDB, SQLite) via Docker,
+  Kubernetes or a local file, plus image build and push through Podman or
+  Docker. Use when tests or a dev loop need a real database or
+  TEST_DATABASE_URL, instead of ad-hoc `docker run` or `kubectl run` of a
+  database, when a DSN (postgres://, mysql://, sqlite://) is needed, on a
+  server with kubectl but no Docker socket, when an image must be built or
+  pushed with credentials from a .env file, when cleaning up throwaway
+  instances, or when running commands in managed containers/pods, helper
+  images or TXT command lists without shell quoting.
   Commands: up, url, status, list, logs, down, exec, run, build, push, login.
   Linux and macOS. Compatible with Claude Code, Codex, OpenCode, Cursor, Grok
   and other Agent Skills clients.
@@ -18,13 +17,14 @@ description: >
 
 # devrig
 
-Named, disposable instances of dev dependencies (Postgres today), as **Docker
-containers** or as **Kubernetes pods**. Every command prints JSON; `url` prints
-a bare connection string for shell substitution.
+Named, disposable instances of dev dependencies (Postgres, MySQL, MariaDB,
+SQLite), as **Docker containers**, **Kubernetes pods** or, for SQLite, a local
+file. Every command prints JSON; `url` prints a bare connection string for
+shell substitution.
 
 ## Use it instead of
 
-- `docker run -d postgres ...` followed by guessing when it is ready
+- `docker run -d postgres|mysql|mariadb ...` followed by guessing when it is ready
 - `kubectl run postgres ...` plus a hand-managed `kubectl port-forward`
 - a hardcoded `TEST_DATABASE_URL` with a port copied from a previous run
 - a shared/global database that other work can corrupt
@@ -66,6 +66,9 @@ invocation**. Replace `uv run pytest -q` with the project's test command:
   uv run pytest -q
 )
 ```
+
+Swap `postgres` for `mysql` or `mariadb` with the same loop; for `sqlite` also
+set `devrig_scope=(--backend local)`.
 
 The **resource comes first**; `--name` is the instance. `devrig up postgres`
 alone starts one named `postgres`. For tests, use a short project/task prefix
@@ -109,6 +112,7 @@ or a future lease/TTL mechanism; this skill cannot guarantee it.
 | --- | --- | --- |
 | `docker` | container through the Docker Engine API | a machine with a Docker daemon |
 | `kube` | a pod plus a detached `kubectl port-forward` | k3s, GKE, any cluster where the only tool is kubectl |
+| `local` | a database file, no server | SQLite only; needs neither Docker nor a cluster |
 
 ```bash
 devrig_scope=(--backend kube --namespace dev)
@@ -137,7 +141,7 @@ the kube backend. `DEVRIG_BACKEND=kube` pins it for a whole shell.
 4. **It only touches its own containers** (label `devrig.managed=1`, plus
    legacy `cyber.testpg=1`). Never `docker rm` unrelated containers to "clean up".
 5. **Docker must be running** (Docker Desktop, OrbStack, Colima, or a Linux
-   daemon) for the docker backend. If `up` fails to connect, say so — do not
+   daemon) for the docker backend; SQLite does not need it. If `up` fails to connect, say so — do not
    fall back to a system database.
 6. **On the kube backend the URL is a local tunnel.** It only works on the
    machine that ran `up`: the port-forward is a detached `kubectl` process
@@ -158,7 +162,7 @@ devrig up <resource> [--name N] [--db X] [--user U] [--password P] [--port N] [-
 devrig up <resource> --container-port N   # only for an --image that listens off the engine default
 devrig up <resource> --backend kube -n <namespace> [--cpu 250m] [--memory 512Mi]
 devrig list -A                            # kube backend: every namespace
-devrig url <name>          # connection URL only
+devrig url <name> [--format url|go-dsn]   # connection string only
 devrig status <name>       # JSON: state, ready, port, url
 devrig list                # every managed instance
 devrig logs <name> --tail 100
@@ -341,10 +345,27 @@ Rules:
 
 ## Engines
 
-`postgres` works today. `mysql` and `mariadb` are declared but **not
-implemented** — `devrig up mysql` fails with a "planned" message. Do not tell the
-user MySQL works, and do not try to work around it with a raw `docker run`;
-report the limitation.
+| Resource | `url` | Notes |
+| --- | --- | --- |
+| `postgres` | `postgres://…?sslmode=disable` | default |
+| `mysql` | `mysql://…` | first start is slow; default timeout 2m on Docker |
+| `mariadb` | `mysql://…` | |
+| `sqlite` | `sqlite:////abs/path.db` | local file, no Docker; scope is `--backend local` |
+
+If `devrig version` does not list an engine under `engines`, the installed
+binary is older: report it, do not work around it with a raw `docker run`.
+
+- `url <name> --format go-dsn` gives `user:pass@tcp(host:port)/db` for
+  MySQL/MariaDB and the bare file path for SQLite.
+- `sslmode=disable` is Postgres only; do not append it to MySQL URLs.
+- MySQL/MariaDB: the `test` user owns only the instance database. If the tests
+  create databases, use `--user root` (password is the instance password).
+- `exec` on MySQL/MariaDB needs the user and database spelled out:
+  `devrig exec db -- mysql -u test db_test -e 'SELECT 1'` (`mariadb` client on
+  MariaDB).
+- SQLite: in the guarded loop use `devrig_scope=(--backend local)`. `--user`,
+  `--password`, `--image`, `--port`, `logs`, `exec` and `run --connect` do not
+  apply.
 
 ## `testpg` compatibility
 

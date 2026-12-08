@@ -1,0 +1,48 @@
+plan: mysql-mariadb-sqlite
+title: "MySQL, MariaDB e SQLite para testes"
+status: done
+created: "2026-12-08"
+updated: "2026-12-08"
+goal: "devrig up mysql|mariadb|sqlite funciona com o mesmo ciclo up, url, down do Postgres."
+context:
+  - "MySQL e MariaDB estavam declarados com Implemented=false; SQLite não existia."
+  - "SQLite não tem servidor: a instância é um arquivo local."
+scope:
+  - "Specs de engine, probe de prontidão e --timeout por engine."
+  - "Backend local para SQLite e url --format url|go-dsn."
+  - "Testes, README, TODO, AGENTS, specs e skill."
+out_of_scope:
+  - "Release, tag, bump de versão, commit e push."
+  - "run/exec para SQLite."
+stages:
+  - id: engines
+    desc: "Specs MySQL/MariaDB/SQLite, probe e comparação de engine no reuse."
+    status: done
+  - id: local-backend
+    desc: "internal/local e seleção de backend na CLI."
+    status: done
+  - id: validation
+    desc: "mise run check, integração Docker real e smoke da CLI."
+    status: done
+  - id: documentation
+    desc: "README, TODO, AGENTS, specs e SKILL.md."
+    status: done
+risks:
+  - "Primeira inicialização do MySQL passa de 30s; timeout padrão por engine."
+  - "down do SQLite apaga arquivos; restrito aos arquivos registrados no metadado da instância."
+rollback: "Reverter o working tree; instâncias SQLite ficam em <state>/sqlite."
+decisions:
+  - "url imprime mysql:// (também para mariadb); --format go-dsn entrega a forma do go-sql-driver ou o caminho do arquivo SQLite."
+  - "URL SQLite é sqlite:/// seguida do caminho absoluto, forma aceita por SQLAlchemy e sqlx."
+  - "SQLite cria arquivo vazio, que já é um banco válido; sem driver SQLite no binário."
+  - "down no SQLite remove só o banco, seus sidecars e o metadado; nunca RemoveAll."
+  - "Sem --backend, instâncias locais são procuradas primeiro, mesmo com DEVRIG_BACKEND definido."
+  - "--user root usa apenas as variáveis de root, pois a imagem recusa MYSQL_USER=root."
+validation_results:
+  passed:
+    - "mise run check; go vet para linux/arm64, darwin/arm64 e windows/amd64."
+    - "mise run test:integration com containers reais Postgres, MySQL 8 e MariaDB 11."
+    - "Smoke da CLI, incluindo SQLite com Docker e kubeconfig indisponíveis."
+  limitations:
+    - "Teste do backend kube pulado: sem cluster acessível."
+    - "SQLite não executado em Windows ou macOS, apenas compilado."

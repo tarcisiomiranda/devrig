@@ -1,14 +1,12 @@
-last_updated: 2026-08-18
+last_updated: 2026-12-08
 
 domain: engines
-description: Database engine specs (image, port, env, DSN) and planned engines.
+description: Database engine specs (image, port, env, DSN).
 
 models:
   - name: Name
     path: internal/engine/engine.go
   - name: Spec
-    path: internal/engine/engine.go
-  - name: ErrUnsupported
     path: internal/engine/engine.go
   - name: ErrUnknown
     path: internal/engine/engine.go
@@ -17,6 +15,8 @@ models:
   - name: MySQL
     path: internal/engine/engine.go
   - name: MariaDB
+    path: internal/engine/engine.go
+  - name: SQLite
     path: internal/engine/engine.go
 
 graphql:
@@ -39,12 +39,22 @@ decisions:
   - what: Postgres URLs always carry ?sslmode=disable.
     why: A throwaway local server has no TLS and several drivers refuse to connect without it being explicit.
     path: internal/engine/engine.go
-  - what: MySQL and MariaDB are declared with Implemented=false instead of being absent.
-    why: Users get "planned, see TODO.md" instead of "unknown resource", and the CLI can tell a typo from a roadmap item.
+  - what: MySQL and MariaDB print mysql:// URLs; url --format go-dsn prints the go-sql-driver form.
+    why: TEST_DATABASE_URL consumers expect a URL, and the Go driver rejects it.
+    path: internal/engine/engine.go, cmd/root.go
+  - what: --user root sets only the root variables.
+    why: Both images refuse to create a second root user.
+    path: internal/engine/engine.go
+  - what: Each container engine declares its own Docker ready timeout.
+    why: A first MySQL initialisation does not fit the 30s that suits Postgres.
+    path: internal/engine/engine.go, internal/docker/client.go
+  - what: SQLite is a File engine run by internal/local, creating an empty file.
+    why: An empty file is a valid SQLite database, so no server, image or driver is needed.
+    path: internal/engine/engine.go, internal/local/client.go
+  - what: SQLite URLs are sqlite:/// plus the absolute path.
+    why: SQLAlchemy reads three slashes before a Unix path as relative; four work there and in sqlx.
     path: internal/engine/engine.go
 
 pending:
-  - what: Implement MySQL — env vars, mysql:// DSN and a non-pgx readiness probe.
-    path: internal/engine/engine.go, internal/wait/wait.go
-  - what: Implement MariaDB — same shape as MySQL, preferring MARIADB_* env vars.
-    path: internal/engine/engine.go, internal/wait/wait.go
+  - what: Exercise MySQL and MariaDB on a real cluster with the kube backend.
+    path: internal/kube/integration_test.go

@@ -1,4 +1,4 @@
-last_updated: 2026-09-05
+last_updated: 2026-12-08
 
 domain: backends
 description: The Backend contract shared by Docker and Kubernetes, and how one is chosen.
@@ -58,6 +58,19 @@ decisions:
       `devrig up postgres -n dev` can mean nothing else, and failing over to
       Docker would silently ignore the namespace.
     path: cmd/backend.go
+
+  - what: A local backend holds SQLite instances and is searched first when
+      neither --backend nor kube flags are given.
+    why: File instances must work with no Docker and no cluster, and checking the
+      state directory costs nothing; DEVRIG_BACKEND must not hide them.
+    path: cmd/backend.go, cmd/local.go
+  - what: A name cannot be both a local and a container instance in auto mode.
+    why: url and down would otherwise silently pick one of the two.
+    path: cmd/local.go
+  - what: Local down removes only the database, its sidecars and the metadata,
+      then the directory if empty.
+    why: The tool must never delete what it did not create.
+    path: internal/local/client.go
 
 pending:
   - what: "`--backend all` for list, to enumerate every cluster in the kubeconfig."

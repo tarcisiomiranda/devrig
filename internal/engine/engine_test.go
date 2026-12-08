@@ -28,30 +28,62 @@ func TestLookupPostgresIsImplemented(t *testing.T) {
 	}
 }
 
-func TestPlannedEnginesAreDeclaredButRefused(t *testing.T) {
-	for _, name := range []string{"mysql", "mariadb"} {
+func TestContainerEnginesHaveFullSpecs(t *testing.T) {
+	for name, port := range map[string]int{"mysql": 3306, "mariadb": 3306, "postgres": 5432} {
 		spec, err := Lookup(name)
-		if spec != nil {
-			t.Fatalf("Lookup(%q) returned a usable spec before implementation", name)
+		if err != nil {
+			t.Fatalf("Lookup(%q): %v", name, err)
 		}
-		var unsupported *ErrUnsupported
-		if !errors.As(err, &unsupported) {
-			t.Fatalf("Lookup(%q) error = %v, want ErrUnsupported", name, err)
-		}
-		if !strings.Contains(err.Error(), "postgres") {
-			t.Fatalf("error should mention the working engines: %v", err)
+		if spec.File || spec.ContainerPort != port || spec.DefaultImage == "" || spec.StartTimeout <= 0 ||
+			spec.Env == nil || spec.ClientEnv == nil || spec.URL == nil || spec.GoDSN == nil {
+			t.Fatalf("incomplete spec for %s: %+v", name, spec)
 		}
 	}
 }
 
-func TestUnknownEngineIsNotUnsupported(t *testing.T) {
+func TestMySQLFamilyEnv(t *testing.T) {
+	for name, prefix := range map[Name]string{MySQL: "MYSQL", MariaDB: "MARIADB"} {
+		got := strings.Join(specs[name].Env("u", "p", "d"), " ")
+		want := prefix + "_ROOT_PASSWORD=p " + prefix + "_DATABASE=d " + prefix + "_USER=u " + prefix + "_PASSWORD=p"
+		if got != want {
+			t.Fatalf("%s env = %q, want %q", name, got, want)
+		}
+		root := strings.Join(specs[name].Env("root", "p", "d"), " ")
+		if strings.Contains(root, "_USER=") {
+			t.Fatalf("%s must not create a second root: %q", name, root)
+		}
+	}
+}
+
+func TestMySQLURLAndDSN(t *testing.T) {
+	for _, name := range []Name{MySQL, MariaDB} {
+		spec := specs[name]
+		if got := spec.URL("u", "p@:/", "127.0.0.1", 3307, "d"); got != "mysql://u:p%40%3A%2F@127.0.0.1:3307/d" {
+			t.Fatalf("%s URL = %q", name, got)
+		}
+		if got := spec.GoDSN("u", "p", "127.0.0.1", 3307, "d"); got != "u:p@tcp(127.0.0.1:3307)/d" {
+			t.Fatalf("%s DSN = %q", name, got)
+		}
+	}
+}
+
+func TestSQLiteURLAndDSN(t *testing.T) {
+	spec := specs[SQLite]
+	if !spec.File {
+		t.Fatal("sqlite must be a file engine")
+	}
+	if got := spec.URL("", "", "", 0, "/tmp/a/x.db"); got != "sqlite:////tmp/a/x.db" {
+		t.Fatalf("URL = %q", got)
+	}
+	if got := spec.GoDSN("", "", "", 0, "/tmp/a/x.db"); got != "/tmp/a/x.db" {
+		t.Fatalf("DSN = %q", got)
+	}
+}
+
+func TestUnknownEngine(t *testing.T) {
 	_, err := Lookup("oracle")
 	if err == nil {
 		t.Fatal("expected an error for an unknown engine")
-	}
-	var unsupported *ErrUnsupported
-	if errors.As(err, &unsupported) {
-		t.Fatal("unknown engine must not be reported as merely unimplemented")
 	}
 	var unknown *ErrUnknown
 	if !errors.As(err, &unknown) {
@@ -62,15 +94,9 @@ func TestUnknownEngineIsNotUnsupported(t *testing.T) {
 	}
 }
 
-func TestKnownIncludesPlanned(t *testing.T) {
-	known := strings.Join(Known(), ",")
-	for _, want := range []string{"postgres", "mysql", "mariadb"} {
-		if !strings.Contains(known, want) {
-			t.Fatalf("Known() = %s, missing %s", known, want)
-		}
-	}
-	if impl := Implemented(); len(impl) != 1 || impl[0] != "postgres" {
-		t.Fatalf("Implemented() = %v, want [postgres]", impl)
+func TestKnownEngines(t *testing.T) {
+	if got := strings.Join(Known(), ","); got != "mariadb,mysql,postgres,sqlite" {
+		t.Fatalf("Known() = %s", got)
 	}
 }
 

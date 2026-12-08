@@ -1,4 +1,4 @@
-last_updated: 2026-09-05
+last_updated: 2026-12-08
 
 domain: docker
 description: Docker Engine API client, lifecycle (up/reuse/down), readiness wait.
@@ -52,8 +52,13 @@ readiness:
     path: internal/wait/wait.go
   - name: probePostgres
     path: internal/wait/wait.go
+  - name: probeMySQL
+    path: internal/wait/wait.go
 
 decisions:
+  - what: Reuse also compares the engine.
+    why: mysql and mariadb share port and credentials; up must not adopt the other engine's container.
+    path: internal/docker/client.go
   - what: Readiness requires a real query, not just a TCP accept.
     why: Postgres binds the port before finishing initialisation, so connecting on first accept fails with "the database system is starting up".
     path: internal/wait/wait.go

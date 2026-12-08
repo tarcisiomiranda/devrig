@@ -1,4 +1,4 @@
-last_updated: 2026-09-08
+last_updated: 2026-12-08
 
 domain: cli
 description: Cobra commands, flags, version wiring and JSON/URL output.
@@ -64,6 +64,8 @@ flags:
   - name: --timeout
     path: cmd/root.go
   - name: --tail
+    path: cmd/root.go
+  - name: --format (url)
     path: cmd/root.go
   - name: --backend (persistent)
     path: cmd/backend.go
